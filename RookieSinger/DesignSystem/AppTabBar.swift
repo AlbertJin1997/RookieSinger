@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 底部 5 Tab 栏。圆角方形高亮 + 文字标签，模拟 Figma Make 中的 TabBar。
+/// 底部 5 Tab 栏。对位设计稿 TabBar：paddingBottom 22（iPhone home indicator 距离）、
+/// icon 容器 34x34 radius 11、label 10pt。
 struct AppTabBar: View {
     @Binding var active: AppTab
 
@@ -13,16 +14,18 @@ struct AppTabBar: View {
             }
         }
         .padding(.top, 10)
+        .padding(.bottom, 22)
         .background(
             Rectangle()
-                .fill(.ultraThinMaterial)
+                .fill(Theme.Color.bg.opacity(0.94))
+                .overlay(.ultraThinMaterial)
                 .ignoresSafeArea(edges: .bottom)
-                .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(Theme.Color.border)
-                        .frame(height: 0.5)
-                }
         )
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Theme.Color.border)
+                .frame(height: 0.5)
+        }
     }
 }
 
@@ -43,7 +46,7 @@ private struct TabBarItem: View {
                                 endPoint: .bottomTrailing
                             ))
                             .frame(width: 34, height: 34)
-                            .shadow(color: Theme.Color.primary.opacity(0.32),
+                            .shadow(color: Theme.Color.primary.opacity(0.45),
                                     radius: 14, x: 0, y: 4)
                     }
                     Image(systemName: tab.symbol)

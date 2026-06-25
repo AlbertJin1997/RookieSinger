@@ -1,18 +1,18 @@
 import SwiftUI
 
-/// 持续音：目标音 A4，时长环 + 音准条 + 实时秒数
+/// 持续音：A4 目标 + 时长环 + 真实 cents 音准条 + 实时频率显示
 struct LongTonePracticeView: View {
+    let audio: ToolAudioController
     private let targetNote: String = "A4"
+    private let targetHz: Double = 440.0
     private let targetSeconds: Double = 15
 
     @State private var elapsed: Double = 0
     @State private var isRunning: Bool = false
-    @State private var pitchDeviation: Double = 0   // -50..50 cents
-    @State private var tick: Double = 0
     @State private var timer: Timer?
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 16) {
             // 圆环 + 目标音
             ZStack {
                 Circle()
@@ -47,73 +47,50 @@ struct LongTonePracticeView: View {
                     Text(String(format: "%.1fs / %.0fs", elapsed, targetSeconds))
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(Theme.Color.sub)
+                    if let f = audio.liveFrequency {
+                        Text(String(format: "%.1f Hz", f))
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Theme.Color.accent)
+                    }
                 }
             }
             .frame(height: 240)
 
-            // 音准条
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("音准")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.Color.sub)
-                    Spacer()
-                    Text(deviationText)
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .foregroundStyle(deviationColor)
-                }
-                ZStack(alignment: .leading) {
-                    // 中心线
-                    GeometryReader { geo in
-                        let w = geo.size.width
-                        let center = w / 2
-                        Capsule().fill(Theme.Color.muted)
-                            .frame(height: 8)
-                        // 偏差条
-                        Rectangle()
-                            .fill(deviationColor)
-                            .frame(width: max(2, abs(CGFloat(pitchDeviation) / 50.0) * center),
-                                   height: 8)
-                            .offset(x: pitchDeviation >= 0 ? center : center - abs(CGFloat(pitchDeviation) / 50.0) * center)
-                            .animation(.easeOut(duration: 0.15), value: pitchDeviation)
-                        // 中心标线
-                        Rectangle()
-                            .fill(Theme.Color.text.opacity(0.4))
-                            .frame(width: 1.5, height: 16)
-                            .offset(x: center - 0.75)
-                    }
-                    .frame(height: 16)
-                }
-                HStack {
-                    Text("-50¢")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Theme.Color.sub)
-                    Spacer()
-                    Text("目标")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Theme.Color.text)
-                    Spacer()
-                    Text("+50¢")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Theme.Color.sub)
-                }
-            }
-            .padding(14)
-            .background(cardBg)
+            // cents 音准条（真实）
+            centsBar
 
-            // 状态文字
+            // 当前 cents 数值 + 状态
+            HStack(spacing: 10) {
+                statChip(
+                    title: "音准偏差",
+                    value: centsText,
+                    color: deviationColor
+                )
+                statChip(
+                    title: "稳定度",
+                    value: stabilityText,
+                    color: Theme.Color.primary
+                )
+                statChip(
+                    title: "音量",
+                    value: volumeText,
+                    color: Theme.Color.accent
+                )
+            }
+
+            // 提示
             HStack {
                 Image(systemName: isRunning ? "waveform.circle.fill" : "pause.circle")
                     .foregroundStyle(isRunning ? Theme.Color.accent : Theme.Color.sub)
                 Text(isRunning
-                     ? "保持稳定的气息，让音高稳定在目标附近"
+                     ? "保持稳定的气息，让音高稳定在 A4 附近"
                      : "点击开始后，对着麦克风持续发出 A4 音")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.Color.sub)
                     .lineLimit(2)
                 Spacer()
             }
-            .padding(14)
+            .padding(12)
             .background(cardBg)
 
             bigButton(title: isRunning ? "停止" : "开始",
@@ -126,16 +103,107 @@ struct LongTonePracticeView: View {
         CGFloat(min(elapsed / targetSeconds, 1))
     }
 
-    private var deviationText: String {
-        let sign = pitchDeviation >= 0 ? "+" : ""
-        return "\(sign)\(Int(pitchDeviation)) cents"
+    private var centsValue: Double? {
+        audio.liveCentsAboveA4
+    }
+
+    private var centsText: String {
+        guard let c = centsValue else { return "—" }
+        return String(format: "%+.0f¢", c)
     }
 
     private var deviationColor: Color {
-        let a = abs(pitchDeviation)
+        guard let c = centsValue else { return Theme.Color.sub }
+        let a = abs(c)
         if a < 8 { return Theme.Color.accent }
         if a < 20 { return Theme.Color.warn }
         return Theme.Color.error
+    }
+
+    private var stabilityText: String {
+        guard let c = centsValue else { return "—" }
+        let a = abs(c)
+        if a < 5  { return "极佳" }
+        if a < 12 { return "良好" }
+        if a < 25 { return "可用" }
+        return "不稳"
+    }
+
+    private var volumeText: String {
+        let amp = audio.amplitude
+        if amp < 0.005 { return "静音" }
+        if amp < 0.020 { return "轻" }
+        if amp < 0.050 { return "中" }
+        return "强"
+    }
+
+    // MARK: - 子视图
+    @ViewBuilder
+    private var centsBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("音准")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.Color.sub)
+                Spacer()
+                Text(centsText)
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .foregroundStyle(deviationColor)
+            }
+            GeometryReader { geo in
+                let w = geo.size.width
+                let center = w / 2
+                ZStack {
+                    Capsule().fill(Theme.Color.muted)
+                        .frame(height: 8)
+                    if let c = centsValue {
+                        let absPx = min(abs(c), 50) / 50.0 * center
+                        Rectangle()
+                            .fill(deviationColor)
+                            .frame(width: max(2, absPx), height: 8)
+                            .offset(x: c >= 0 ? center : center - absPx)
+                            .animation(.easeOut(duration: 0.10), value: c)
+                    }
+                    Rectangle()
+                        .fill(Theme.Color.text.opacity(0.5))
+                        .frame(width: 1.5, height: 16)
+                        .offset(x: center - 0.75)
+                }
+            }
+            .frame(height: 16)
+            HStack {
+                Text("-50¢")
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Theme.Color.sub)
+                Spacer()
+                Text("目标 A4")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.Color.text)
+                Spacer()
+                Text("+50¢")
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Theme.Color.sub)
+            }
+        }
+        .padding(14)
+        .background(cardBg)
+    }
+
+    private func statChip(title: String, value: String, color: Color) -> some View {
+        VStack(spacing: 2) {
+            Text(value)
+                .font(.system(size: 14, weight: .black, design: .rounded))
+                .foregroundStyle(color)
+            Text(title)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Theme.Color.sub)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Theme.Color.muted)
+        )
     }
 
     private var cardBg: some View {
@@ -178,11 +246,6 @@ struct LongTonePracticeView: View {
         isRunning = true
         timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
             elapsed = min(elapsed + 0.05, targetSeconds)
-            // mock 偏差：缓慢漂移 + 随机抖动
-            pitchDeviation = sin(elapsed * 1.3) * 14
-                           + sin(elapsed * 4.7 + tick) * 6
-                           + Double.random(in: -2...2)
-            tick += 0.05
             if elapsed >= targetSeconds { stop() }
         }
     }

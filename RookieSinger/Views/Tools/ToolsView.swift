@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// "工具" Tab —— 训练工具 2 列网格。点击进入对应练习页。
+/// 对位设计稿 ToolsTab：gap 14、大节拍器 card radius 20、小卡 radius 18
 struct ToolsView: View {
     @State private var vm = ToolsViewModel()
     @State private var selectedTool: ToolItem?
@@ -26,10 +27,10 @@ struct ToolsView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                Spacer(minLength: 80)
+                Spacer(minLength: 100)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.top, 8)
         }
         .background(Theme.Color.bg)
         .fullScreenCover(item: $selectedTool) { tool in
@@ -38,17 +39,16 @@ struct ToolsView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("训练工具")
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(Theme.Color.text)
-            Text("针对性练习，从底层打磨基本功")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.Color.sub)
-        }
+        Text("训练工具")
+            .font(.system(size: 24, weight: .heavy, design: .rounded))
+            .tracking(-0.4)
+            .foregroundStyle(Theme.Color.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
     }
 
-    // MARK: - 节拍器（大卡）
+    // MARK: - 节拍器大卡（设计稿：radius 20、padding 14、icon 56、time 为蓝色高亮）
     private var metronomeCard: some View {
         HStack(spacing: 14) {
             GradIcon(gradColors: vm.metronome.gradColors,
@@ -62,7 +62,7 @@ struct ToolsView: View {
                     .foregroundStyle(Theme.Color.sub)
                 Text(vm.metronome.time)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.Color.primary)
+                    .foregroundStyle(Theme.Color.accent)
             }
             Spacer()
             Image(systemName: "chevron.right")
@@ -76,11 +76,12 @@ struct ToolsView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .stroke(Theme.Color.border, lineWidth: 0.5)
+                .stroke(Theme.Color.border, lineWidth: 1)
         )
+        .shadow(color: .black.opacity(0.04), radius: 12, x: 0, y: 4)
     }
 
-    // MARK: - 工具卡片
+    // MARK: - 工具卡片（设计稿：radius 18、padding 14、icon 48）
     private func toolCard(_ tool: ToolItem) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             GradIcon(gradColors: tool.gradColors, symbol: tool.symbol, size: 48)
@@ -98,18 +99,18 @@ struct ToolsView: View {
                 Text(tool.time)
                     .font(.system(size: 11, weight: .semibold))
             }
-            .foregroundStyle(Theme.Color.primary)
+            .foregroundStyle(Theme.Color.accent)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.card - 2, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.cardSm, style: .continuous)
                 .fill(Theme.Color.card)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.card - 2, style: .continuous)
-                .stroke(Theme.Color.border, lineWidth: 0.5)
+            RoundedRectangle(cornerRadius: Theme.Radius.cardSm, style: .continuous)
+                .stroke(Theme.Color.border, lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.03), radius: 12, x: 0, y: 4)
+        .shadow(color: .black.opacity(0.04), radius: 10, x: 0, y: 3)
     }
 }

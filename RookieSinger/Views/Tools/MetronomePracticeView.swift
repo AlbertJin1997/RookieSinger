@@ -1,16 +1,21 @@
 import SwiftUI
+import AudioToolbox
 
-/// 节拍器：中央 BPM 大圆 + 摆锤 + 4/4 拍点 + BPM 滑块
+/// 节拍器：BPM 大圆 + 摆锤 + 拍点 + BPM 滑块 + 拍号 + 声音开关 + 实时音量
 struct MetronomePracticeView: View {
+    let audio: ToolAudioController
     @State private var bpm: Double = 90
     @State private var isRunning: Bool = false
-    @State private var beat: Int = 0       // 0..3
-    @State private var phase: Double = 0   // 0..1，控摆锤摆动
+    @State private var beat: Int = 0
+    @State private var phase: Double = 0
     @State private var timer: Timer?
+    @State private var soundOn: Bool = true
+    @State private var beatsPerMeasure: Int = 4   // 2/4 3/4 4/4 6/8
+    @State private var meterName: String = "4/4"
 
     var body: some View {
-        VStack(spacing: 18) {
-            // 中央摆锤 + BPM
+        VStack(spacing: 16) {
+            // 摆锤 + BPM
             ZStack {
                 Circle()
                     .fill(LinearGradient(
@@ -42,7 +47,6 @@ struct MetronomePracticeView: View {
                         .foregroundStyle(Theme.Color.sub)
                 }
 
-                // 摆锤
                 Capsule()
                     .fill(LinearGradient(
                         colors: [Theme.Color.primary, Theme.Color.primary2],
@@ -55,13 +59,12 @@ struct MetronomePracticeView: View {
             }
             .frame(height: 240)
 
-            // 4/4 拍点
+            // 拍点
             HStack(spacing: 14) {
-                ForEach(0..<4, id: \.self) { i in
+                ForEach(0..<beatsPerMeasure, id: \.self) { i in
                     Circle()
                         .fill(isRunning && i == beat ? Theme.Color.primary : Theme.Color.muted)
-                        .frame(width: i == 0 ? 18 : 14,
-                               height: i == 0 ? 18 : 14)
+                        .frame(width: i == 0 ? 18 : 14, height: i == 0 ? 18 : 14)
                         .overlay(
                             Circle().stroke(isRunning && i == beat
                                             ? Theme.Color.primary.opacity(0.3)
@@ -72,7 +75,33 @@ struct MetronomePracticeView: View {
                 }
             }
 
-            // BPM 滑块
+            // 拍号选择
+            VStack(alignment: .leading, spacing: 6) {
+                Text("拍号")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.Color.sub)
+                HStack(spacing: 8) {
+                    ForEach(["2/4", "3/4", "4/4", "6/8"], id: \.self) { sig in
+                        Button { setMeter(sig) } label: {
+                            Text(sig)
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(sig == meterName ? .white : Theme.Color.text)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 34)
+                                .background(
+                                    Capsule().fill(sig == meterName
+                                                   ? AnyShapeStyle(LinearGradient(
+                                                       colors: [Theme.Color.primary, Theme.Color.primary2],
+                                                       startPoint: .leading, endPoint: .trailing))
+                                                   : AnyShapeStyle(Theme.Color.muted))
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            // 速度
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("速度")
@@ -90,25 +119,60 @@ struct MetronomePracticeView: View {
             .padding(14)
             .background(cardBg)
 
-            // 拍号
-            HStack(spacing: 8) {
-                ForEach(["2/4", "3/4", "4/4", "6/8"], id: \.self) { sig in
-                    Text(sig)
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(sig == "4/4" ? .white : Theme.Color.text)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 34)
-                        .background(
-                            Capsule().fill(sig == "4/4"
-                                           ? AnyShapeStyle(LinearGradient(
-                                               colors: [Theme.Color.primary, Theme.Color.primary2],
-                                               startPoint: .leading, endPoint: .trailing))
-                                           : AnyShapeStyle(Theme.Color.muted))
-                        )
+            // 声音反馈开关 + 实时输入音量
+            HStack(spacing: 10) {
+                // 声音开关
+                Button { soundOn.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: soundOn ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                            .font(.system(size: 13, weight: .bold))
+                        Text(soundOn ? "声音开" : "静音")
+                            .font(.system(size: 12, weight: .bold))
+                    }
+                    .foregroundStyle(soundOn ? Theme.Color.primary : Theme.Color.sub)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                    .background(
+                        RoundedRectangle(cornerRadius: Theme.Radius.btn, style: .continuous)
+                            .fill(Theme.Color.muted)
+                    )
                 }
+                .buttonStyle(.plain)
+
+                // 实时音量条（基于音频 amplitude）
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Image(systemName: "mic.fill")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Theme.Color.accent)
+                        Text("输入")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Theme.Color.sub)
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.Color.muted)
+                                .frame(height: 6)
+                            Capsule().fill(LinearGradient(
+                                colors: [Theme.Color.accent, Theme.Color.primary],
+                                startPoint: .leading, endPoint: .trailing
+                            ))
+                            .frame(width: max(2, geo.size.width * CGFloat(min(audio.amplitude * 5, 1))),
+                                   height: 6)
+                            .animation(.easeOut(duration: 0.08), value: audio.amplitude)
+                        }
+                    }
+                    .frame(height: 6)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 40)
+                .padding(.horizontal, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: Theme.Radius.btn, style: .continuous)
+                        .fill(Theme.Color.muted)
+                )
             }
 
-            // 启动/停止
             bigButton(title: isRunning ? "停止" : "开始",
                       symbol: isRunning ? "stop.fill" : "play.fill",
                       action: toggle)
@@ -147,33 +211,48 @@ struct MetronomePracticeView: View {
         .buttonStyle(.plain)
     }
 
+    // MARK: - 拍号切换
+    private func setMeter(_ sig: String) {
+        meterName = sig
+        switch sig {
+        case "2/4": beatsPerMeasure = 2
+        case "3/4": beatsPerMeasure = 3
+        case "4/4": beatsPerMeasure = 4
+        case "6/8": beatsPerMeasure = 6
+        default:    beatsPerMeasure = 4
+        }
+        beat = 0
+    }
+
     // MARK: - 定时器
     private func toggle() {
         if isRunning { stop() } else { start() }
     }
-
     private func start() {
         isRunning = true
         beat = 0
         phase = 0
         let interval = 60.0 / bpm
-        // 用 0.02s 粒度推进 phase 模拟摆动；按 BPM 切 beat
         timer = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { t in
             phase += 0.02 / interval
             if phase >= 1.0 {
                 phase = 0
-                beat = (beat + 1) % 4
+                beat = (beat + 1) % beatsPerMeasure
+                tickHaptic()
             }
         }
     }
-
     private func stop() {
         isRunning = false
         timer?.invalidate()
         timer = nil
     }
-
     private func restartIfRunning() {
         if isRunning { start() }
+    }
+    private func tickHaptic() {
+        guard soundOn else { return }
+        let id: SystemSoundID = beat == 0 ? 1306 : 1304   // 重音 / 轻音
+        AudioServicesPlaySystemSound(id)
     }
 }

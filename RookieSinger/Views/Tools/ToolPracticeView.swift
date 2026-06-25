@@ -2,26 +2,29 @@ import SwiftUI
 
 /// 工具练习页统一框架：顶部 bar + 描述 + 内容分发 + 底部 CTA。
 /// 按 tool.id 路由到对应的工具练习组件。
+/// 共享一个 ToolAudioController，给所有需要麦克风的工具页用。
 struct ToolPracticeView: View {
     let tool: ToolItem
     let onClose: () -> Void
+    @State private var audio = ToolAudioController()
 
     var body: some View {
         ZStack {
             Theme.Color.bg.ignoresSafeArea()
             VStack(spacing: 0) {
                 topBar
+                micStatusBar
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 16) {
                         descriptionCard
                         Group {
                             switch tool.id {
-                            case "metronome": MetronomePracticeView()
-                            case "scale":     ScalePracticeView()
-                            case "longtone":  LongTonePracticeView()
-                            case "interval":  IntervalPracticeView()
-                            case "vowel":     VowelPracticeView()
-                            default:          VowelPracticeView() // fallback
+                            case "metronome": MetronomePracticeView(audio: audio)
+                            case "scale":     ScalePracticeView(audio: audio)
+                            case "longtone":  LongTonePracticeView(audio: audio)
+                            case "interval":  IntervalPracticeView(audio: audio)
+                            case "vowel":     VowelPracticeView(audio: audio)
+                            default:          VowelPracticeView(audio: audio)
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -32,6 +35,8 @@ struct ToolPracticeView: View {
                 }
             }
         }
+        .task { await audio.start() }
+        .onDisappear { audio.stop() }
     }
 
     // MARK: - 顶部 bar
@@ -71,6 +76,72 @@ struct ToolPracticeView: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .background(Theme.Color.bg)
+    }
+
+    // MARK: - 麦克风状态条
+    private var micStatusBar: some View {
+        HStack(spacing: 8) {
+            micDot
+            Text(micText)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(micColor)
+            Spacer()
+            if let cents = audio.liveCentsAboveA4 {
+                Text("\(formatCents(cents))")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(micColor)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Theme.Color.muted)
+        )
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    @ViewBuilder
+    private var micDot: some View {
+        let isLive = audio.mode == .running && audio.liveFrequency != nil
+        ZStack {
+            Circle()
+                .fill(micColor.opacity(0.3))
+                .frame(width: 14, height: 14)
+                .scaleEffect(isLive ? 1.6 : 1.0)
+                .opacity(isLive ? 0 : 0.6)
+                .animation(
+                    isLive ? .easeOut(duration: 1.0).repeatForever(autoreverses: false) : .default,
+                    value: isLive
+                )
+            Circle()
+                .fill(micColor)
+                .frame(width: 8, height: 8)
+        }
+    }
+
+    private var micText: String {
+        switch audio.mode {
+        case .idle:           return "麦克风待机"
+        case .running:        return audio.liveFrequency == nil ? "聆听中…" : "实时采集"
+        case .denied:         return "麦克风未授权"
+        case .error(let msg): return "启动失败：\(msg)"
+        }
+    }
+
+    private var micColor: Color {
+        switch audio.mode {
+        case .idle:    return Theme.Color.sub
+        case .running: return audio.liveFrequency == nil ? Theme.Color.warn : Theme.Color.accent
+        case .denied:  return Theme.Color.error
+        case .error:   return Theme.Color.error
+        }
+    }
+
+    private func formatCents(_ cents: Double) -> String {
+        let intVal = Int(cents.rounded())
+        return "\(intVal >= 0 ? "+" : "")\(intVal)¢"
     }
 
     // MARK: - 描述卡

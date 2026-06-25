@@ -39,10 +39,10 @@ final class ResultsViewModel {
 
     /// 给 PitchComparison 用的紧凑曲线（高度小）
     func compactMelody(width: CGFloat, height: CGFloat) -> [CGPoint] {
-        PitchEngine(width: width, height: height).melody(tick: 0)
+        PitchEngine.compactMelody(width: width, height: height)
     }
     func compactUser(width: CGFloat, height: CGFloat) -> [CGPoint] {
-        PitchEngine(width: width, height: height).userPitch(tick: 0)
+        PitchEngine.compactUser(width: width, height: height)
     }
 
     private static func gradeAndComment(for score: Int) -> (String, String) {

@@ -1,59 +1,142 @@
 import Foundation
 import Observation
 import SwiftUI
+import AVFoundation
 
 /// 跟唱页 ViewModel —— 整个 App 最复杂的 VM。
 /// 持有播放状态、模式、进度、当前歌词句、定时器驱动，
 /// 并把 PitchEngine 的实时数据暴露给 Canvas。
 @Observable
 final class SingingViewModel {
+    // MARK: - 音频模式
+    enum AudioMode: Equatable {
+        case mock    // 用 PitchEngine 公式
+        case live    // 真实麦克风
+        case denied  // 权限被拒
+        case error(String)  // 启动失败
+    }
+
     // MARK: - 用户可交互状态
     var mode: SingingMode = .earphone
     var isPlaying: Bool = false
-    var progress: Double = 0.0       // 0..1
+    var progress: Double = 0.0
     var phraseScore: Int = 88
-    var tick: Double = 0             // 给 PitchEngine 用的动画相位
+    var tick: Double = 0
     var lyrics: [LyricLine] = MockDataService.lyrics
     var showModeTip: Bool = false
 
+    // MARK: - 音频状态
+    private(set) var audioMode: AudioMode = .mock
+    private(set) var liveFrequency: Double? = nil
+    private(set) var liveAmplitude: Double = 0
+    private(set) var isLiveRunning: Bool = false
+
     // MARK: - 配置
-    private let totalSeconds: Double = 240    // 4:00 一首 demo 长度
+    private let totalSeconds: Double = 240
     private let progressPerTick: Double = 1.0 / (240.0 * 60.0)
     private var timer: Timer?
+
+    // MARK: - 音频采集
+    private let audio: AudioCaptureService
+    private let detector: PitchDetector
+    /// 历史频率缓存（用于平滑 live 频率，避免曲线跳变）
+    private var smoothedFrequency: Double? = nil
 
     // MARK: - 派生显示
     var currentTime: String { Self.format(progress * totalSeconds) }
     var totalTime: String    { Self.format(totalSeconds) }
 
-    var progressFraction: Double {
-        min(max(progress, 0), 1)
-    }
+    var progressFraction: Double { min(max(progress, 0), 1) }
 
-    /// 当前活跃的歌词行下标（朴素按 progress 划分）
     var activeLyricIndex: Int {
         guard lyrics.count > 0 else { return 0 }
         let p = progress * Double(lyrics.count)
         return min(Int(p), lyrics.count - 1)
     }
 
-    /// 给 Canvas 用的原唱曲线
-    func melodyPoints(width: CGFloat, height: CGFloat) -> [CGPoint] {
-        PitchEngine(width: width, height: height).melody(tick: tick)
+    /// 当前检测到的频率 (Hz)，如未授权 / 静音则返回 nil
+    var detectedFrequency: Double? { liveFrequency }
+
+    /// 把检测频率映射成"音准偏差 cents"（显示用）
+    var liveCents: Int? {
+        guard let f = liveFrequency, f > 0 else { return nil }
+        return Int(1200 * log2(f / 440.0))
     }
 
-    /// 给 Canvas 用的用户曲线
-    func userPoints(width: CGFloat, height: CGFloat) -> [CGPoint] {
-        PitchEngine(width: width, height: height).userPitch(tick: tick)
+    // MARK: - 初始化
+    init(audio: AudioCaptureService = AudioCaptureService(),
+         detector: PitchDetector = PitchDetector()) {
+        self.audio = audio
+        self.detector = detector
+        bindAudio()
     }
 
-    // MARK: - 行为
+    // MARK: - 音频生命周期
+    private func bindAudio() {
+        audio.onBuffer = { [weak self] samples, sr in
+            guard let self else { return }
+            let result = self.detector.detect(samples: samples, sampleRate: sr)
+            Task { @MainActor [weak self] in
+                self?.ingest(result: result)
+            }
+        }
+    }
+
+    private func ingest(result: PitchResult) {
+        liveAmplitude = result.amplitude
+        guard result.isVoiced, let f = result.frequency else {
+            // 静音时缓慢衰减平滑值（保持 1.5s 尾音）
+            if let s = smoothedFrequency {
+                smoothedFrequency = s * 0.96
+                if (smoothedFrequency ?? 0) < 50 { smoothedFrequency = nil }
+                liveFrequency = smoothedFrequency
+            }
+            return
+        }
+        // EMA 平滑：避免单帧抖动
+        if let s = smoothedFrequency {
+            smoothedFrequency = s * 0.55 + f * 0.45
+        } else {
+            smoothedFrequency = f
+        }
+        liveFrequency = smoothedFrequency
+    }
+
+    /// 请求权限并尝试启动真实音频采集
+    func startLiveAudio() async {
+        let status = PermissionManager.recordStatus
+        if status == .denied {
+            audioMode = .denied
+            return
+        }
+        if status == .undetermined {
+            let granted = await PermissionManager.requestRecord()
+            if !granted {
+                audioMode = .denied
+                return
+            }
+        }
+        do {
+            try audio.start()
+            audioMode = .live
+            isLiveRunning = true
+        } catch {
+            audioMode = .error(error.localizedDescription)
+            isLiveRunning = false
+        }
+    }
+
+    func stopLiveAudio() {
+        audio.stop()
+        isLiveRunning = false
+        liveFrequency = nil
+        smoothedFrequency = nil
+    }
+
+    // MARK: - 播放控制
     func togglePlay() {
         isPlaying.toggle()
-        if isPlaying {
-            startTimer()
-        } else {
-            stopTimer()
-        }
+        if isPlaying { startTimer() } else { stopTimer() }
     }
 
     func switchMode(to newMode: SingingMode) {
@@ -67,7 +150,6 @@ final class SingingViewModel {
     func finish() {
         isPlaying = false
         stopTimer()
-        // 由 RootView 监听 progress == 1 来跳转结果页，这里直接收尾。
         progress = 1
     }
 
@@ -79,6 +161,19 @@ final class SingingViewModel {
         showModeTip = false
     }
 
+    // MARK: - 给 PitchCanvas 的数据点
+    func melodyPoints(width: CGFloat, height: CGFloat) -> [CGPoint] {
+        PitchEngine(width: width, height: height, tick: tick).melody()
+    }
+
+    func userPoints(width: CGFloat, height: CGFloat) -> [CGPoint] {
+        let engine = PitchEngine(width: width,
+                                 height: height,
+                                 liveFrequency: liveFrequency,
+                                 tick: tick)
+        return engine.userPitch()
+    }
+
     // MARK: - 私有
     private func startTimer() {
         stopTimer()
@@ -87,7 +182,6 @@ final class SingingViewModel {
             guard let self else { return }
             self.tick += 1
             self.progress = min(1, self.progress + self.progressPerTick)
-            // 每 50ms 更新一次综合得分（用 tick % 3 近似）
             if Int(self.tick) % 3 == 0 {
                 self.phraseScore = self.computeLiveScore()
             }
@@ -103,13 +197,14 @@ final class SingingViewModel {
         timer = nil
     }
 
-    /// 把用户线 vs 原唱线的"整体偏移"映射成 0-100 分。
-    /// 取若干采样点 x 的偏差平均，越小越接近 100。
     private func computeLiveScore() -> Int {
         let w: CGFloat = 360
         let h: CGFloat = 140
-        let melody = PitchEngine(width: w, height: h).melody(tick: tick)
-        let user   = PitchEngine(width: w, height: h).userPitch(tick: tick)
+        let engine = PitchEngine(width: w, height: h,
+                                 liveFrequency: liveFrequency,
+                                 tick: tick)
+        let melody = engine.melody()
+        let user   = engine.userPitch()
         guard melody.count == user.count, melody.count > 0 else { return 88 }
         var sum: CGFloat = 0
         let step = max(melody.count / 30, 1)
@@ -117,11 +212,13 @@ final class SingingViewModel {
             sum += abs(melody[i].y - user[i].y)
         }
         let avg = sum / CGFloat(melody.count / step + 1)
-        let score = max(0, min(100, 100 - Int(avg * 1.6)))
-        return score
+        return max(0, min(100, 100 - Int(avg * 1.6)))
     }
 
-    deinit { stopTimer() }
+    deinit {
+        stopTimer()
+        stopLiveAudio()
+    }
 
     private static func format(_ sec: Double) -> String {
         let s = Int(sec)

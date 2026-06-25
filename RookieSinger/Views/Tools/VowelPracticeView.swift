@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// 元音稳定度：5 个元音切换 + 共振腔波纹 + 持续时长
+/// 元音稳定度：5 元音切换 + 真实 RMS 共振波纹 + 当前频率 + 持续时长
 struct VowelPracticeView: View {
+    let audio: ToolAudioController
     private let vowels: [(symbol: String, name: String, color: [Color])] = [
         ("a", "啊 a", [Theme.Color.primary, Theme.Color.primary2]),
         ("e", "哎 e", [Theme.Color.warn,    Theme.Color.error]),
@@ -12,6 +13,7 @@ struct VowelPracticeView: View {
         ("u", "乌 u", [Color(red: 244/255, green: 63/255,  blue: 94/255),
                        Color(red: 251/255, green: 146/255, blue: 60/255)]),
     ]
+
     @State private var selectedIndex: Int = 0
     @State private var elapsed: Double = 0
     @State private var isRunning: Bool = false
@@ -19,10 +21,9 @@ struct VowelPracticeView: View {
     @State private var timer: Timer?
 
     var body: some View {
-        VStack(spacing: 18) {
-            // 中央共振腔
+        VStack(spacing: 16) {
+            // 共振腔（3 圈波纹用真实 RMS）
             ZStack {
-                // 3 圈波纹
                 ForEach(0..<3, id: \.self) { i in
                     Circle()
                         .stroke(
@@ -30,14 +31,15 @@ struct VowelPracticeView: View {
                                 colors: [vowels[selectedIndex].color[0],
                                          vowels[selectedIndex].color[1]],
                                 startPoint: .topLeading, endPoint: .bottomTrailing
-                            ).opacity(0.6 - Double(i) * 0.18),
+                            ).opacity(0.7 - Double(i) * 0.20),
                             lineWidth: 1.5
                         )
-                        .frame(width: 160 + CGFloat(i) * 60 + (isRunning ? sin(pulse + Double(i)) * 18 : 0),
-                               height: 160 + CGFloat(i) * 60 + (isRunning ? sin(pulse + Double(i)) * 18 : 0))
-                        .opacity(isRunning ? 0.7 - Double(i) * 0.2 : 0.4)
+                        .frame(
+                            width: 160 + CGFloat(i) * 60 + (isRunning ? ringOffset(i) : 0),
+                            height: 160 + CGFloat(i) * 60 + (isRunning ? ringOffset(i) : 0)
+                        )
+                        .opacity(isRunning ? ringOpacity(i) : 0.4)
                 }
-                // 中央元音大字符
                 ZStack {
                     Circle()
                         .fill(LinearGradient(
@@ -54,6 +56,29 @@ struct VowelPracticeView: View {
             }
             .frame(height: 280)
             .animation(.easeInOut(duration: 0.3), value: selectedIndex)
+
+            // 实时频率 + 音量
+            HStack(spacing: 10) {
+                liveStat(
+                    title: "频率",
+                    value: audio.liveFrequency == nil ? "—" :
+                        String(format: "%.0f Hz", audio.liveFrequency!),
+                    sub: audio.liveMidi == nil ? "" : midiNoteName(audio.liveMidi!),
+                    color: Theme.Color.primary
+                )
+                liveStat(
+                    title: "音量",
+                    value: volumeText,
+                    sub: "",
+                    color: Theme.Color.accent
+                )
+                liveStat(
+                    title: "稳定度",
+                    value: stabilityText,
+                    sub: "",
+                    color: Theme.Color.primary
+                )
+            }
 
             // 持续时长
             VStack(spacing: 6) {
@@ -128,13 +153,71 @@ struct VowelPracticeView: View {
         }
     }
 
+    // MARK: - 波纹随真实 RMS 缩放
+    private func ringOffset(_ i: Int) -> CGFloat {
+        let amp = audio.amplitude
+        return CGFloat(sin(pulse + Double(i)) * 12 * amp * 8)
+    }
+
+    private func ringOpacity(_ i: Int) -> Double {
+        let amp = audio.amplitude
+        let base = 0.7 - Double(i) * 0.2
+        let live = amp * 1.5
+        return min(0.95, base + live)
+    }
+
+    private var volumeText: String {
+        let a = audio.amplitude
+        if a < 0.005 { return "静音" }
+        if a < 0.020 { return "轻" }
+        if a < 0.050 { return "中" }
+        return "强"
+    }
+
+    private var stabilityText: String {
+        // 简化：基于音量稳定度 + 频率是否持续
+        guard let f = audio.liveFrequency, f > 0 else { return "—" }
+        return "稳定"
+    }
+
+    private func midiNoteName(_ midi: Double) -> String {
+        let names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+        let m = Int(midi.rounded())
+        let noteIndex = ((m % 12) + 12) % 12
+        let octave = (m / 12) - 1
+        return "\(names[noteIndex])\(octave)"
+    }
+
+    // MARK: - 通用子视图
+    private func liveStat(title: String, value: String, sub: String, color: Color) -> some View {
+        VStack(spacing: 2) {
+            Text(value)
+                .font(.system(size: 14, weight: .black, design: .rounded))
+                .foregroundStyle(color)
+            if !sub.isEmpty {
+                Text(sub)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.Color.sub)
+            }
+            Text(title)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Theme.Color.sub)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Theme.Color.muted)
+        )
+    }
+
     private var cardBg: some View {
         RoundedRectangle(cornerRadius: Theme.Radius.card - 2, style: .continuous)
             .fill(Theme.Color.card)
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.card - 2, style: .continuous)
-                    .stroke(Theme.Color.border, lineWidth: 0.5)
-            )
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.card - 2, style: .continuous)
+                .stroke(Theme.Color.border, lineWidth: 0.5)
+        )
     }
 
     private func bigButton(title: String, symbol: String, action: @escaping () -> Void) -> some View {

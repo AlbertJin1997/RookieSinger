@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// "我的" Tab —— 个人信息 + 等级 + 设置菜单
+/// 对位设计稿 ProfileTab：所有卡 radius 20、菜单卡统一容器
 struct ProfileView: View {
     @State private var vm = ProfileViewModel()
 
@@ -11,27 +12,25 @@ struct ProfileView: View {
                 levelCard
                 statsRow
                 menuCard
-                Spacer(minLength: 80)
+                Spacer(minLength: 100)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.top, 8)
         }
         .background(Theme.Color.bg)
     }
 
-    // MARK: - 用户卡
+    // MARK: - 用户卡（设计稿：radius 20、padding 14、avatar 64x64 radius 32）
     private var userCard: some View {
         HStack(spacing: 14) {
             ZStack {
                 Circle()
                     .fill(LinearGradient(
                         colors: [Theme.Color.primary, Theme.Color.primary2],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
+                        startPoint: .topLeading, endPoint: .bottomTrailing
                     ))
                     .frame(width: 64, height: 64)
-                    .shadow(color: Theme.Color.primary.opacity(0.40),
-                            radius: 16, x: 0, y: 6)
+                    .shadow(color: Theme.Color.primary.opacity(0.40), radius: 14, x: 0, y: 4)
                 Text(vm.avatarInitial)
                     .font(.system(size: 26, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
@@ -40,7 +39,7 @@ struct ProfileView: View {
                 Text(vm.userName)
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Theme.Color.text)
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     Image(systemName: "music.mic")
                         .font(.system(size: 11, weight: .semibold))
                     Text("音域 \(vm.vocalRange)")
@@ -70,11 +69,12 @@ struct ProfileView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .stroke(Theme.Color.border, lineWidth: 0.5)
+                .stroke(Theme.Color.border, lineWidth: 1)
         )
+        .shadow(color: .black.opacity(0.04), radius: 12, x: 0, y: 4)
     }
 
-    // MARK: - 等级卡
+    // MARK: - 等级卡（设计稿：radius 20、padding 14）
     private var levelCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -98,8 +98,7 @@ struct ProfileView: View {
                         .frame(height: 8)
                     Capsule().fill(LinearGradient(
                         colors: [Theme.Color.primary, Theme.Color.primary2],
-                        startPoint: .leading,
-                        endPoint: .trailing
+                        startPoint: .leading, endPoint: .trailing
                     ))
                     .frame(width: w * CGFloat(vm.nextLevelProgress), height: 8)
                 }
@@ -113,11 +112,12 @@ struct ProfileView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .stroke(Theme.Color.border, lineWidth: 0.5)
+                .stroke(Theme.Color.border, lineWidth: 1)
         )
+        .shadow(color: .black.opacity(0.04), radius: 12, x: 0, y: 4)
     }
 
-    // MARK: - 统计行
+    // MARK: - 统计行（设计稿：整卡 radius 20、单卡无背景、间距 0.5 分隔线）
     private var statsRow: some View {
         HStack(spacing: 0) {
             ForEach(Array(vm.stats.enumerated()), id: \.element.id) { idx, s in
@@ -130,6 +130,7 @@ struct ProfileView: View {
                         .foregroundStyle(Theme.Color.sub)
                 }
                 .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
                 if idx < vm.stats.count - 1 {
                     Rectangle()
                         .fill(Theme.Color.border)
@@ -137,24 +138,24 @@ struct ProfileView: View {
                 }
             }
         }
-        .padding(.vertical, 14)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
                 .fill(Theme.Color.card)
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .stroke(Theme.Color.border, lineWidth: 0.5)
+                .stroke(Theme.Color.border, lineWidth: 1)
         )
+        .shadow(color: .black.opacity(0.04), radius: 12, x: 0, y: 4)
     }
 
-    // MARK: - 菜单
+    // MARK: - 菜单卡（设计稿：整卡 radius 20、内部 row gap 0、行间分隔线）
     private var menuCard: some View {
         VStack(spacing: 0) {
             ForEach(Array(vm.menuItems.enumerated()), id: \.element.id) { idx, item in
                 menuRow(item)
                 if idx < vm.menuItems.count - 1 {
-                    Divider().padding(.leading, 56)
+                    Divider().padding(.leading, 60)
                 }
             }
         }
@@ -164,8 +165,9 @@ struct ProfileView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .stroke(Theme.Color.border, lineWidth: 0.5)
+                .stroke(Theme.Color.border, lineWidth: 1)
         )
+        .shadow(color: .black.opacity(0.04), radius: 12, x: 0, y: 4)
     }
 
     private func menuRow(_ item: ProfileMenuItem) -> some View {
@@ -175,8 +177,7 @@ struct ProfileView: View {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(LinearGradient(
                             colors: [Theme.Color.primary, Theme.Color.primary2],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
+                            startPoint: .topLeading, endPoint: .bottomTrailing
                         ))
                         .frame(width: 36, height: 36)
                     Image(systemName: item.symbol)

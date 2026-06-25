@@ -1,20 +1,24 @@
 import SwiftUI
 
-/// 音阶练习：C 大调 8 个白键，当前高亮 + 跟唱得分
+/// 音阶练习：C 大调 8 键滚动 + 用户实唱 cents 偏差 + 模式 + 速度
 struct ScalePracticeView: View {
+    let audio: ToolAudioController
     private let notes = ["C", "D", "E", "F", "G", "A", "B", "C'"]
+    /// 每个音的 MIDI（C4=60, D4=62, ..., C5=72）
+    private let midis: [Double] = [60, 62, 64, 65, 67, 69, 71, 72]
+
     @State private var currentIndex: Int = 0
     @State private var isRunning: Bool = false
-    @State private var direction: Int = 1     // 1 上行, -1 下行
-    @State private var speed: Double = 1.0     // 1.0 = 0.6s/音
+    @State private var direction: Int = 1
+    @State private var speed: Double = 1.0
     @State private var loop: Int = 0
     @State private var score: Int = 88
     @State private var tick: Double = 0
     @State private var timer: Timer?
 
     var body: some View {
-        VStack(spacing: 18) {
-            // 当前音显示
+        VStack(spacing: 16) {
+            // 当前音 + 实唱偏差
             ZStack {
                 Circle()
                     .fill(LinearGradient(
@@ -34,12 +38,16 @@ struct ScalePracticeView: View {
                             colors: [Theme.Color.primary, Theme.Color.primary2],
                             startPoint: .topLeading, endPoint: .bottomTrailing
                         ))
-                    Text("当前音")
-                        .font(.system(size: 11, weight: .medium))
+                    Text("目标音 · MIDI \(Int(midis[currentIndex]))")
+                        .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(Theme.Color.sub)
                 }
             }
             .frame(height: 200)
+
+            // cents 偏差条（用户实唱 vs 当前目标）
+            centsBar
+                .padding(.horizontal, 4)
 
             // 8 键键盘
             HStack(spacing: 4) {
@@ -110,6 +118,69 @@ struct ScalePracticeView: View {
                       symbol: isRunning ? "stop.fill" : "play.fill",
                       action: toggle)
         }
+    }
+
+    // MARK: - cents 偏差条
+    @ViewBuilder
+    private var centsBar: some View {
+        let liveMidi = audio.liveMidi ?? midis[currentIndex]
+        let targetMidi = midis[currentIndex]
+        let cents = (liveMidi - targetMidi) * 100
+        let absCents = min(abs(cents), 50)
+        let isVoiced = audio.liveFrequency != nil
+        let color: Color = {
+            if !isVoiced { return Theme.Color.sub }
+            if absCents < 8 { return Theme.Color.accent }
+            if absCents < 20 { return Theme.Color.warn }
+            return Theme.Color.error
+        }()
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("音准偏差")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.Color.sub)
+                Spacer()
+                Text(isVoiced ? String(format: "%+.0f¢  (%@)", cents, midiNoteName(liveMidi))
+                              : "等待发声…")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(color)
+            }
+            ZStack {
+                GeometryReader { geo in
+                    let w = geo.size.width
+                    let mid = w / 2
+                    // 中心线
+                    Rectangle()
+                        .fill(Theme.Color.border)
+                        .frame(width: 1, height: 14)
+                        .offset(x: mid - 0.5)
+                    // ±50¢ 边界
+                    Capsule()
+                        .fill(Theme.Color.muted)
+                        .frame(height: 8)
+                    // 偏差条
+                    Rectangle()
+                        .fill(color)
+                        .frame(width: max(3, abs(CGFloat(cents) / 50.0) * mid),
+                               height: 8)
+                        .offset(x: cents >= 0
+                                ? mid
+                                : mid - abs(CGFloat(cents) / 50.0) * mid)
+                        .animation(.easeOut(duration: 0.10), value: cents)
+                }
+                .frame(height: 14)
+            }
+        }
+        .padding(12)
+        .background(cardBg)
+    }
+
+    private func midiNoteName(_ midi: Double) -> String {
+        let names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+        let m = Int(midi.rounded())
+        let noteIndex = ((m % 12) + 12) % 12
+        let octave = (m / 12) - 1
+        return "\(names[noteIndex])\(octave)"
     }
 
     private var scoreColor: Color {
@@ -205,7 +276,13 @@ struct ScalePracticeView: View {
         } else {
             currentIndex = next
         }
-        // mock 得分波动
-        score = max(60, min(100, score + Int.random(in: -4...4)))
+        // 实时得分：根据 cents 偏差计算
+        if let liveM = audio.liveMidi {
+            let cents = abs(liveM - midis[currentIndex]) * 100
+            let computed = max(0, min(100, 100 - Int(cents * 1.5)))
+            score = (score + computed) / 2
+        } else {
+            score = max(60, min(100, score + Int.random(in: -4...4)))
+        }
     }
 }
