@@ -1,17 +1,14 @@
-//
-//  RookieSingerApp.swift
-//  RookieSinger
-//
-//  Created by 金鹏飞 on 2026/6/25.
-//
-
 import SwiftUI
 
 @main
 struct RookieSingerApp: App {
+    @State private var env = AppEnvironment()
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
+                .environment(env)
+                .preferredColorScheme(.light)
         }
     }
 }

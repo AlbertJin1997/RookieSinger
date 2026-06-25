@@ -1,21 +1,11 @@
-//
-//  ContentView.swift
-//  RookieSinger
-//
-//  Created by 金鹏飞 on 2026/6/25.
-//
-
 import SwiftUI
 
+/// 入口仅作为 RootView 的占位壳，便于 Xcode 模板识别。
+/// 实际界面由 RookieSingerApp -> RootView 接管。
 struct ContentView: View {
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
-        }
-        .padding()
+        RootView()
+            .environment(AppEnvironment())
     }
 }
 
