@@ -233,6 +233,7 @@ struct MetronomePracticeView: View {
         beat = 0
         phase = 0
         let interval = 60.0 / bpm
+        timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { t in
             phase += 0.02 / interval
             if phase >= 1.0 {

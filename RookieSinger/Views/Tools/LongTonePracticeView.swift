@@ -244,6 +244,8 @@ struct LongTonePracticeView: View {
     }
     private func start() {
         isRunning = true
+        elapsed = 0
+        timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
             elapsed = min(elapsed + 0.05, targetSeconds)
             if elapsed >= targetSeconds { stop() }

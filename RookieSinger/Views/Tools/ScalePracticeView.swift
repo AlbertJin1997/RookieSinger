@@ -247,7 +247,9 @@ struct ScalePracticeView: View {
     }
     private func start() {
         isRunning = true
+        currentIndex = direction == 1 ? 0 : notes.count - 1
         let interval = 0.6 / speed
+        timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { _ in
             advance()
         }

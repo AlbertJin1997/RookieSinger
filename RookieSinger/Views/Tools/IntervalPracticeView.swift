@@ -5,6 +5,7 @@ import SwiftUI
 /// - 跟唱：系统播放基音，用户唱目标音，自动检测音程
 struct IntervalPracticeView: View {
     let audio: ToolAudioController
+    @State private var tonePlayer = TonePlayer()
 
     enum Mode: String, CaseIterable, Identifiable {
         case listen = "听辨"
@@ -94,6 +95,9 @@ struct IntervalPracticeView: View {
             case .listen: listenContent
             case .sing:   singContent
             }
+        }
+        .onAppear {
+            if options.isEmpty { nextRound() }
         }
     }
 
@@ -234,7 +238,7 @@ struct IntervalPracticeView: View {
                               ? "checkmark.circle.fill"
                               : "hand.tap.fill")
                             .font(.system(size: 13, weight: .bold))
-                        Text(singStep == .captureTop ? "判定音程" : "锁定目标音")
+                        Text(singStep == .captureRoot ? "锁定基音" : "判定音程")
                             .font(.system(size: 13, weight: .bold))
                     }
                     .foregroundStyle(.white)
@@ -249,8 +253,8 @@ struct IntervalPracticeView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .disabled(singStep == .done || singStep == .captureRoot)
-                .opacity((singStep == .done || singStep == .captureRoot) ? 0.5 : 1.0)
+                .disabled(singStep == .done)
+                .opacity(singStep == .done ? 0.5 : 1.0)
 
                 Button {
                     resetSing()
@@ -331,20 +335,27 @@ struct IntervalPracticeView: View {
     }
 
     private func captureTopNow() {
-        guard let root = capturedRootMidi else {
-            captureRootNow()
-            return
-        }
         guard let m = audio.liveMidi else { return }
-        capturedTopMidi = m
-        let interval = Int((m - root).rounded())
-        capturedInterval = interval
-        singStep = .done
-        // 评分
-        score += abs(interval) >= 0 ? 20 : 0
-        // 2秒后下一轮
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-            nextRound()
+        switch singStep {
+        case .captureRoot:
+            capturedRootMidi = m
+            singStep = .captureTop
+        case .captureTop:
+            guard let root = capturedRootMidi else {
+                capturedRootMidi = m
+                return
+            }
+            capturedTopMidi = m
+            let interval = Int((m - root).rounded())
+            capturedInterval = interval
+            singStep = .done
+            // 唱出有效音程（>=1 个半音）即得分
+            if abs(interval) >= 1 { score += 20 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                nextRound()
+            }
+        case .done:
+            break
         }
     }
 
@@ -469,9 +480,27 @@ struct IntervalPracticeView: View {
     private func playInterval() {
         guard !isPlaying else { return }
         isPlaying = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+        let rootMidi = midiForNoteName(currentRoot)
+        let targetMidi = rootMidi + currentTarget.semitones
+        let freqs = [freq(forMidi: Double(rootMidi)),
+                     freq(forMidi: Double(targetMidi))]
+        Task {
+            await tonePlayer.playSequence(frequencies: freqs, noteMs: 550, gapMs: 80)
             isPlaying = false
         }
+    }
+
+    /// "C4" / "A4" 这类音名 -> MIDI
+    private func midiForNoteName(_ name: String) -> Int {
+        let names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+        var pitch = ""
+        var octave = 4
+        for ch in name {
+            if ch.isLetter || ch == "#" { pitch.append(ch) }
+            else if ch.isNumber { octave = Int(String(ch)) ?? 4 }
+        }
+        let noteIndex = names.firstIndex(of: pitch) ?? 0
+        return (octave + 1) * 12 + noteIndex
     }
 
     private func answer(_ pick: IntervalPick) {
